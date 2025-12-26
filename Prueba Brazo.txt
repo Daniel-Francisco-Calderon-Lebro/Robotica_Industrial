@@ -1,0 +1,189 @@
+###########COn Python
+
+#include <Wire.h>
+#include <Adafruit_PWMServoDriver.h>
+
+Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver();
+
+const uint16_t SERVO_MIN_US = 500;
+const uint16_t SERVO_MAX_US = 2400;
+const uint8_t  SERVO_FREQ   = 50;
+
+uint8_t currentAngle = 90;
+
+uint16_t usToTicks(uint16_t us) {
+  float pulseLength = 1000000.0 / SERVO_FREQ / 4096.0;
+  return (uint16_t)(us / pulseLength);
+}
+
+void setServo(uint8_t channel, uint8_t angle) {
+  if (angle > 180) angle = 180;
+  uint16_t us = map(angle, 0, 180, SERVO_MIN_US, SERVO_MAX_US);
+  pwm.setPWM(channel, 0, usToTicks(us));
+}
+
+void setup() {
+  Serial.begin(115200);
+  pwm.begin();
+  pwm.setPWMFreq(SERVO_FREQ);
+  delay(10);
+  setServo(0, currentAngle);
+}
+
+void loop() {
+  // Escucha comandos del PC: formato "SET:###\n"
+  if (Serial.available()) {
+    String cmd = Serial.readStringUntil('\n');
+    if (cmd.startsWith("SET:")) {
+      int angle = cmd.substring(4).toInt();
+      angle = constrain(angle, 0, 180);
+      currentAngle = angle;
+      setServo(0, currentAngle);
+      Serial.print("ANGLE:");
+      Serial.println(currentAngle);  // responde con el ángulo
+    }
+  }
+}
+
+#####################################################################
+
+Programa Python con anterior
+
+#####################################################################
+
+import pygame
+import serial
+import sys
+
+# --- CONFIG ---
+SERIAL_PORT = "COM3"      # Linux: "/dev/ttyUSB0"
+BAUD_RATE   = 115200
+STEP        = 5           # grados por pulsación
+
+# --- Inicializa Serial ---
+try:
+    arduino = serial.Serial(SERIAL_PORT, BAUD_RATE, timeout=1)
+except Exception as e:
+    print("Error abriendo puerto:", e)
+    sys.exit(1)
+
+# --- Inicializa Pygame ---
+pygame.init()
+screen = pygame.display.set_mode((300, 150))
+pygame.display.set_caption("Control Servo MG90S")
+font = pygame.font.SysFont(None, 48)
+
+current_angle = 90
+
+def send_angle(angle):
+    arduino.write(f"SET:{angle}\n".encode())
+
+send_angle(current_angle)  # posición inicial
+
+running = True
+clock = pygame.time.Clock()
+
+while running:
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_UP:
+                current_angle = min(180, current_angle + STEP)
+                send_angle(current_angle)
+            elif event.key == pygame.K_DOWN:
+                current_angle = max(0, current_angle - STEP)
+                send_angle(current_angle)
+
+    # Lee respuesta opcional del Arduino
+    if arduino.in_waiting:
+        line = arduino.readline().decode().strip()
+        if line.startswith("ANGLE:"):
+            current_angle = int(line.split(":")[1])
+
+    # --- Dibujar ---
+    screen.fill((30, 30, 30))
+    txt = font.render(f"Ángulo: {current_angle}°", True, (200, 200, 0))
+    screen.blit(txt, (40, 50))
+    pygame.display.flip()
+    clock.tick(30)
+
+arduino.close()
+pygame.quit()
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#############################SOLO MVER BRAZO####################################################
+
+#include <Wire.h>
+#include <Adafruit_PWMServoDriver.h>
+
+Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver();
+
+// Rango seguro para MG90S (ajústalo si es necesario)
+const uint16_t SERVO_MIN_US = 500;
+const uint16_t SERVO_MAX_US = 2400;
+const uint8_t  SERVO_FREQ   = 50;
+
+uint8_t currentAngle = 90;  // posición inicial
+
+uint16_t usToTicks(uint16_t us) {
+  float pulseLength = 1000000.0 / SERVO_FREQ / 4096.0;
+  return (uint16_t)(us / pulseLength);
+}
+
+void setServo(uint8_t channel, uint8_t angle) {
+  if (angle > 180) angle = 180;
+  uint16_t us = map(angle, 0, 180, SERVO_MIN_US, SERVO_MAX_US);
+  pwm.setPWM(channel, 0, usToTicks(us));
+}
+
+// Movimiento suave desde el ángulo actual al objetivo
+void moveSmooth(uint8_t channel, uint8_t targetAngle, uint16_t stepDelay = 15) {
+  if (targetAngle > 180) targetAngle = 180;
+  int step = (targetAngle > currentAngle) ? 1 : -1;
+
+  for (int a = currentAngle; a != targetAngle; a += step) {
+    setServo(channel, a);
+    delay(stepDelay);  // tiempo entre pasos (ms)
+  }
+  currentAngle = targetAngle;  // actualizar posición actual
+}
+
+void setup() {
+  pwm.begin();
+  pwm.setPWMFreq(SERVO_FREQ);
+  delay(10);
+
+  // Colocar en 90° al inicio
+  setServo(0, currentAngle);
+  delay(1000);
+}
+
+void loop() {
+  moveSmooth(0, 0,   7);  // mover a 0° suave
+  delay(500);
+
+  moveSmooth(0, 90, 7);  // mover a 90° suave
+  delay(500);
+
+  moveSmooth(0, 180, 7);  // mover a 180° suave
+  delay(500);
+
+  moveSmooth(0, 90,  7);  // volver a 90° suave
+  delay(500);
+}
+
